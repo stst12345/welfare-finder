@@ -807,7 +807,7 @@ async function handleHealth(env) {
       ok: true,
       db: 'ok',
       runtime: 'cloudflare-pages-functions',
-      wf_services: Number(st.total || 0),
+      services: Number(st.total || 0),
       phase: st.phase || 'idle',
       cursor: Number(st.cursor || 1),
       lastSync: Number(st.last_full_at || 0) ? new Date(Number(st.last_full_at)).toISOString() : null,

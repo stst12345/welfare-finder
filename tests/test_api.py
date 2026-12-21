@@ -174,7 +174,7 @@ def test_health_config_popular():
         st, j = jget(ctx.base, "/api/health")
         check("health 200", st, 200)
         check("health ok", (j.get("ok"), j.get("db"), j.get("runtime")), (True, "ok", "local-sqlite"))
-        check("health wf_services(from sync total)", j.get("wf_services"), len(fx.LIST_ROWS))
+        check("health wf_services(from sync total)", j.get("services"), len(fx.LIST_ROWS))
         check("health phase", j.get("phase"), "idle")
         check("health lastSync", j.get("lastSync"), ls.utc_iso(NOW))
 
@@ -513,7 +513,7 @@ def test_lazy_sync_via_http():
         st, j = jget(ctx.base, q(**PERSONA_A))
         check("lazy sync 후 매칭 결과", (j.get("total"), j["counts"]["total"]), (7, 9))
         st, j = jget(ctx.base, "/api/health")
-        check("lazy sync 후 health total 19", j.get("wf_services"), 19)
+        check("lazy sync 후 health total 19", j.get("services"), 19)
         check("lazy sync 후 health lastSync", j.get("lastSync"), ls.utc_iso(NOW))
 
 

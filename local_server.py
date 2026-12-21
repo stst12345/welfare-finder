@@ -958,7 +958,7 @@ class Handler(SimpleHTTPRequestHandler):
                     conn.close()
                 self._send_json({
                     "ok": True, "db": "ok", "runtime": self.server.runtime,
-                    "wf_services": int(st.get("total") or 0),
+                    "services": int(st.get("total") or 0),
                     "phase": st.get("phase") or "idle",
                     "cursor": int(st.get("cursor") or 1) if str(st.get("cursor") or "1").isdigit() else 1,
                     "lastSync": utc_iso(int(st["last_full_at"])) if str(st.get("last_full_at") or "0").isdigit() and int(st.get("last_full_at") or 0) else None,
