@@ -258,7 +258,7 @@ def match_fixture(age, sido, sggu="", household="", job="none"):
     ls.seed_services(conn, rows)
     sql = ("SELECT service_id, name, summary, target, field, agency, agency_type, scope, region_sido, region_sggu, "
            "apply_method, period_kind, end_date, detail_url, views, age_min, age_max, ut_flag, g_mask, p_mask, p_none, "
-           "h_mask, h_none, b_mask, i_mask FROM services WHERE " + rc +
+           "h_mask, h_none, b_mask, i_mask FROM wf_services WHERE " + rc +
            " AND age_min <= ? AND age_max >= ? AND (ut_flag & ?) != 0")
     binds = ((u["sido"], sggu, u["age"], u["age"], 3 if u["job"] == "biz" else 1) if sggu
              else (u["sido"], u["age"], u["age"], 3 if u["job"] == "biz" else 1))
@@ -443,23 +443,23 @@ def test_db_and_schema():
     ls.init_db(tmp, fresh=True)
     conn = sqlite3.connect(tmp)
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
-    for t in ("services", "detail_cache", "match_cache", "rate_events", "api_usage", "sync_state"):
+    for t in ("wf_services", "wf_detail_cache", "wf_match_cache", "wf_rate_events", "wf_api_usage", "wf_sync_state"):
         check_true(f"테이블 {t}", t in tables)
     idx = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index'").fetchall()}
-    check_true("인덱스 region", "idx_services_region" in idx)
-    check_true("인덱스 views", "idx_services_views" in idx)
+    check_true("인덱스 region", "idx_wf_services_region" in idx)
+    check_true("인덱스 views", "idx_wf_services_views" in idx)
     rows = build_fixture_rows()
     n = ls.seed_services(conn, rows)
     check("seed count", n, len(rows))
-    check("services 행 수", conn.execute("SELECT COUNT(*) FROM services").fetchone()[0], len(rows))
+    check("wf_services 행 수", conn.execute("SELECT COUNT(*) FROM wf_services").fetchone()[0], len(rows))
     # upsert 멱등성
     ls.seed_services(conn, rows)
-    check("seed 재실행 후 행 수 유지", conn.execute("SELECT COUNT(*) FROM services").fetchone()[0], len(rows))
+    check("seed 재실행 후 행 수 유지", conn.execute("SELECT COUNT(*) FROM wf_services").fetchone()[0], len(rows))
     conn.close()
     # fresh=True로 다시 만들면 빈 DB
     ls.init_db(tmp, fresh=True)
     conn = sqlite3.connect(tmp)
-    check("fresh DB 0행", conn.execute("SELECT COUNT(*) FROM services").fetchone()[0], 0)
+    check("fresh DB 0행", conn.execute("SELECT COUNT(*) FROM wf_services").fetchone()[0], 0)
     conn.close()
 
 

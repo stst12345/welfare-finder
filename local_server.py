@@ -727,10 +727,10 @@ def init_db(db_path: pathlib.Path, fresh: bool = False) -> None:
 
 
 def seed_services(conn: sqlite3.Connection, rows: list[dict]) -> int:
-    """테스트·로컬 프리뷰용: build_service_row 결과(dict) 목록을 services에 upsert."""
+    """테스트·로컬 프리뷰용: build_service_row 결과(dict) 목록을 wf_services에 upsert."""
     cols = SERVICE_COLUMNS
     sql = (
-        "INSERT INTO services (" + ", ".join(cols) + ") VALUES (" + ", ".join("?" for _ in cols) + ") "
+        "INSERT INTO wf_services (" + ", ".join(cols) + ") VALUES (" + ", ".join("?" for _ in cols) + ") "
         "ON CONFLICT(service_id) DO UPDATE SET " + ", ".join(f"{c} = excluded.{c}" for c in cols if c != "service_id")
     )
     conn.executemany(sql, [service_row_params(r) for r in rows])
@@ -739,33 +739,33 @@ def seed_services(conn: sqlite3.Connection, rows: list[dict]) -> int:
 
 
 def read_sync_state(conn: sqlite3.Connection) -> dict:
-    return {r[0]: r[1] for r in conn.execute("SELECT key, value FROM sync_state").fetchall()}
+    return {r[0]: r[1] for r in conn.execute("SELECT key, value FROM wf_sync_state").fetchall()}
 
 
 def set_sync_state(conn: sqlite3.Connection, pairs: dict, now_ms: int) -> None:
     for k, v in pairs.items():
         conn.execute(
-            "INSERT INTO sync_state (key, value, updated_at) VALUES (?, ?, ?) "
+            "INSERT INTO wf_sync_state (key, value, updated_at) VALUES (?, ?, ?) "
             "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
             (k, str(v), now_ms),
         )
 
 
 def get_api_usage(conn: sqlite3.Connection, day: str, source: str) -> int:
-    row = conn.execute("SELECT calls FROM api_usage WHERE day = ? AND source = ?", (day, source)).fetchone()
+    row = conn.execute("SELECT calls FROM wf_api_usage WHERE day = ? AND source = ?", (day, source)).fetchone()
     return int(row[0] or 0) if row else 0
 
 
 def add_api_usage(conn: sqlite3.Connection, day: str, source: str, delta: int) -> None:
     conn.execute(
-        "INSERT INTO api_usage (day, source, calls) VALUES (?, ?, ?) "
+        "INSERT INTO wf_api_usage (day, source, calls) VALUES (?, ?, ?) "
         "ON CONFLICT(day, source) DO UPDATE SET calls = calls + ?",
         (day, source, delta, delta),
     )
 
 
 _UPSERT_SQL = (
-    "INSERT INTO services (" + ", ".join(SERVICE_COLUMNS) + ") VALUES (" + ", ".join("?" for _ in SERVICE_COLUMNS) + ") "
+    "INSERT INTO wf_services (" + ", ".join(SERVICE_COLUMNS) + ") VALUES (" + ", ".join("?" for _ in SERVICE_COLUMNS) + ") "
     "ON CONFLICT(service_id) DO UPDATE SET " + ", ".join(f"{c} = excluded.{c}" for c in SERVICE_COLUMNS if c != "service_id")
 )
 
@@ -809,7 +809,7 @@ def sync_chunk_core(conn: sqlite3.Connection, gov24, phase: str, cursor: int, no
     else:
         set_sync_state(conn, {"phase": phase, "cursor": str(cursor + 1), "total": str(total), "last_error": ""}, now_ms)
     add_api_usage(conn, day, "gov24", 2)
-    conn.execute("DELETE FROM api_usage WHERE day < ?", (kst_day_key(now_ms - 14 * 86400000),))
+    conn.execute("DELETE FROM wf_api_usage WHERE day < ?", (kst_day_key(now_ms - 14 * 86400000),))
     conn.commit()
     return {"phase": phase, "cursor": cursor, "pages": pages, "total": total, "written": len(rows), "isLast": is_last}
 
@@ -958,7 +958,7 @@ class Handler(SimpleHTTPRequestHandler):
                     conn.close()
                 self._send_json({
                     "ok": True, "db": "ok", "runtime": self.server.runtime,
-                    "services": int(st.get("total") or 0),
+                    "wf_services": int(st.get("total") or 0),
                     "phase": st.get("phase") or "idle",
                     "cursor": int(st.get("cursor") or 1) if str(st.get("cursor") or "1").isdigit() else 1,
                     "lastSync": utc_iso(int(st["last_full_at"])) if str(st.get("last_full_at") or "0").isdigit() and int(st.get("last_full_at") or 0) else None,
@@ -1026,7 +1026,7 @@ class Handler(SimpleHTTPRequestHandler):
                 today = kst_day_key(self._now_ms())
                 rows = conn.execute(
                     "SELECT service_id, name, summary, field, agency, scope, region_sido, region_sggu, apply_method, "
-                    "period_kind, end_date, views FROM services WHERE (ut_flag & 1) != 0 ORDER BY views DESC LIMIT 8"
+                    "period_kind, end_date, views FROM wf_services WHERE (ut_flag & 1) != 0 ORDER BY views DESC LIMIT 8"
                 ).fetchall()
             finally:
                 conn.close()
@@ -1091,11 +1091,11 @@ class Handler(SimpleHTTPRequestHandler):
                 ck = client_key(self._client_ip())
                 window_start = now_ms - limits["rate_window_sec"] * 1000
                 used = conn.execute(
-                    "SELECT COUNT(*) FROM rate_events WHERE client_key = ? AND created_at >= ?", (ck, window_start)
+                    "SELECT COUNT(*) FROM wf_rate_events WHERE client_key = ? AND created_at >= ?", (ck, window_start)
                 ).fetchone()[0]
                 if used >= limits["rate_max"]:
                     oldest = conn.execute(
-                        "SELECT MIN(created_at) FROM rate_events WHERE client_key = ? AND created_at >= ?", (ck, window_start)
+                        "SELECT MIN(created_at) FROM wf_rate_events WHERE client_key = ? AND created_at >= ?", (ck, window_start)
                     ).fetchone()[0]
                     base = int(oldest or window_start)
                     retry = max(1, int((base + limits["rate_window_sec"] * 1000 - now_ms + 999) // 1000))
@@ -1105,12 +1105,12 @@ class Handler(SimpleHTTPRequestHandler):
                         "retryAfterSec": retry,
                     }, 429)
                     return
-                conn.execute("INSERT INTO rate_events (client_key, created_at) VALUES (?, ?)", (ck, now_ms))
-                conn.execute("DELETE FROM rate_events WHERE created_at < ?", (now_ms - 24 * 3600 * 1000,))
+                conn.execute("INSERT INTO wf_rate_events (client_key, created_at) VALUES (?, ?)", (ck, now_ms))
+                conn.execute("DELETE FROM wf_rate_events WHERE created_at < ?", (now_ms - 24 * 3600 * 1000,))
                 conn.commit()
 
                 ck_key = match_cache_key(user, today)
-                row = conn.execute("SELECT payload FROM match_cache WHERE cache_key = ? AND expires_at > ?", (ck_key, now_ms)).fetchone()
+                row = conn.execute("SELECT payload FROM wf_match_cache WHERE cache_key = ? AND expires_at > ?", (ck_key, now_ms)).fetchone()
                 if row is not None:
                     try:
                         payload = json.loads(row[0])
@@ -1132,7 +1132,7 @@ class Handler(SimpleHTTPRequestHandler):
                 sql = (
                     "SELECT service_id, name, summary, target, field, agency, agency_type, scope, region_sido, region_sggu, "
                     "apply_method, period_kind, end_date, detail_url, views, age_min, age_max, ut_flag, g_mask, p_mask, p_none, "
-                    "h_mask, h_none, b_mask, i_mask FROM services WHERE " + region_cond +
+                    "h_mask, h_none, b_mask, i_mask FROM wf_services WHERE " + region_cond +
                     " AND age_min <= ? AND age_max >= ? AND (ut_flag & ?) != 0"
                 )
                 binds = ((user["sido"], sggu, user["age"], user["age"], ut_mask) if sggu
@@ -1150,10 +1150,10 @@ class Handler(SimpleHTTPRequestHandler):
                 expires_at = now_ms + limits["match_cache_hours"] * 3600 * 1000
                 if complete:
                     conn.execute(
-                        "INSERT OR REPLACE INTO match_cache (cache_key, payload, created_at, expires_at) VALUES (?, ?, ?, ?)",
+                        "INSERT OR REPLACE INTO wf_match_cache (cache_key, payload, created_at, expires_at) VALUES (?, ?, ?, ?)",
                         (ck_key, json.dumps({"items": built["items"], "counts": built["counts"], "generatedAt": utc_iso(now_ms)}, ensure_ascii=False), now_ms, expires_at),
                     )
-                    conn.execute("DELETE FROM match_cache WHERE expires_at < ?", (now_ms,))
+                    conn.execute("DELETE FROM wf_match_cache WHERE expires_at < ?", (now_ms,))
                 conn.commit()
                 self._maybe_sync_bg(conn)
             finally:
@@ -1180,21 +1180,21 @@ class Handler(SimpleHTTPRequestHandler):
                 ck = client_key(self._client_ip())
                 window_start = now_ms - limits["rate_window_sec"] * 1000
                 used = conn.execute(
-                    "SELECT COUNT(*) FROM rate_events WHERE client_key = ? AND created_at >= ?", (ck, window_start)
+                    "SELECT COUNT(*) FROM wf_rate_events WHERE client_key = ? AND created_at >= ?", (ck, window_start)
                 ).fetchone()[0]
                 if used >= limits["rate_max"]:
                     oldest = conn.execute(
-                        "SELECT MIN(created_at) FROM rate_events WHERE client_key = ? AND created_at >= ?", (ck, window_start)
+                        "SELECT MIN(created_at) FROM wf_rate_events WHERE client_key = ? AND created_at >= ?", (ck, window_start)
                     ).fetchone()[0]
                     base = int(oldest or window_start)
                     retry = max(1, int((base + limits["rate_window_sec"] * 1000 - now_ms + 999) // 1000))
                     self._send_json({"ok": False, "error": "rate_limited", "message": "짧은 시간에 너무 많이 열었어요. 잠시 후 다시 시도해 주세요.", "retryAfterSec": retry}, 429)
                     return
-                conn.execute("INSERT INTO rate_events (client_key, created_at) VALUES (?, ?)", (ck, now_ms))
-                conn.execute("DELETE FROM rate_events WHERE created_at < ?", (now_ms - 24 * 3600 * 1000,))
+                conn.execute("INSERT INTO wf_rate_events (client_key, created_at) VALUES (?, ?)", (ck, now_ms))
+                conn.execute("DELETE FROM wf_rate_events WHERE created_at < ?", (now_ms - 24 * 3600 * 1000,))
                 conn.commit()
 
-                row = conn.execute("SELECT payload FROM detail_cache WHERE service_id = ? AND expires_at > ?", (sid, now_ms)).fetchone()
+                row = conn.execute("SELECT payload FROM wf_detail_cache WHERE service_id = ? AND expires_at > ?", (sid, now_ms)).fetchone()
                 if row is not None:
                     try:
                         detail = json.loads(row[0])
@@ -1226,11 +1226,11 @@ class Handler(SimpleHTTPRequestHandler):
                 detail = build_detail_payload(d, now_ms)
                 expires_at = now_ms + limits["cache_days"] * 24 * 3600 * 1000
                 conn.execute(
-                    "INSERT OR REPLACE INTO detail_cache (service_id, payload, created_at, expires_at) VALUES (?, ?, ?, ?)",
+                    "INSERT OR REPLACE INTO wf_detail_cache (service_id, payload, created_at, expires_at) VALUES (?, ?, ?, ?)",
                     (sid, json.dumps(detail, ensure_ascii=False), now_ms, expires_at),
                 )
                 add_api_usage(conn, day, "gov24", 1)
-                conn.execute("DELETE FROM detail_cache WHERE expires_at < ?", (now_ms,))
+                conn.execute("DELETE FROM wf_detail_cache WHERE expires_at < ?", (now_ms,))
                 conn.commit()
                 self._maybe_sync_bg(conn)
             finally:

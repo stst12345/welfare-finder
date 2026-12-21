@@ -61,7 +61,7 @@ class ServerCtx:
             # 시드된 로컬 DB는 "동기화 완료" 상태로 표시 (프로덕션 부트스트랩 완료와 동일)
             conn = sqlite3.connect(self.db_path)
             try:
-                n = conn.execute("SELECT COUNT(*) FROM services").fetchone()[0]
+                n = conn.execute("SELECT COUNT(*) FROM wf_services").fetchone()[0]
                 ls.set_sync_state(conn, {"last_full_at": str(now_ms), "total": str(n), "phase": "idle", "cursor": "1"}, now_ms)
                 conn.commit()
             finally:
@@ -174,7 +174,7 @@ def test_health_config_popular():
         st, j = jget(ctx.base, "/api/health")
         check("health 200", st, 200)
         check("health ok", (j.get("ok"), j.get("db"), j.get("runtime")), (True, "ok", "local-sqlite"))
-        check("health services(from sync total)", j.get("services"), len(fx.LIST_ROWS))
+        check("health wf_services(from sync total)", j.get("wf_services"), len(fx.LIST_ROWS))
         check("health phase", j.get("phase"), "idle")
         check("health lastSync", j.get("lastSync"), ls.utc_iso(NOW))
 
@@ -313,20 +313,20 @@ def test_match_rate_limit_and_cache():
         ctx.srv.now_ms = NOW + 11 * 60 * 1000
         st, j = jget(ctx.base, q(**PERSONA_A), headers=ip)
         check("rate 창 경과 후 200", st, 200)
-        # 오래된 rate_events 정리 확인 (24시간 이전 행은 요청 시 삭제)
-        db_run(ctx.db_path, "INSERT INTO rate_events (client_key, created_at) VALUES ('old', ?)", (NOW - 25 * 3600 * 1000,))
+        # 오래된 wf_rate_events 정리 확인 (24시간 이전 행은 요청 시 삭제)
+        db_run(ctx.db_path, "INSERT INTO wf_rate_events (client_key, created_at) VALUES ('old', ?)", (NOW - 25 * 3600 * 1000,))
         jget(ctx.base, q(**PERSONA_A), headers={"CF-Connecting-IP": "203.0.113.12"})
-        check("rate 24시간 이전 행 정리", db_one(ctx.db_path, "SELECT COUNT(*) FROM rate_events WHERE client_key='old'")[0], 0)
+        check("rate 24시간 이전 행 정리", db_one(ctx.db_path, "SELECT COUNT(*) FROM wf_rate_events WHERE client_key='old'")[0], 0)
         # IP 원문은 저장하지 않음
-        rows = db_one(ctx.db_path, "SELECT COUNT(*) FROM rate_events WHERE client_key LIKE '%203.0.113%'")[0]
+        rows = db_one(ctx.db_path, "SELECT COUNT(*) FROM wf_rate_events WHERE client_key LIKE '%203.0.113%'")[0]
         check("rate IP 원문 미저장", rows, 0)
-        check_true("rate 해시 접두어", db_one(ctx.db_path, "SELECT client_key FROM rate_events ORDER BY id DESC LIMIT 1")[0].startswith("welfare-finder:"))
+        check_true("rate 해시 접두어", db_one(ctx.db_path, "SELECT client_key FROM wf_rate_events ORDER BY id DESC LIMIT 1")[0].startswith("welfare-finder:"))
 
     # 캐시 만료
     with ServerCtx(tmp / "e.db") as ctx2:
         st, j1 = jget(ctx2.base, q(**PERSONA_A))
         check("cache 첫 호출 cached false", j1.get("cached"), False)
-        db_run(ctx2.db_path, "UPDATE match_cache SET expires_at = 1")
+        db_run(ctx2.db_path, "UPDATE wf_match_cache SET expires_at = 1")
         st, j2 = jget(ctx2.base, q(**PERSONA_A))
         check("cache 만료 후 cached false", j2.get("cached"), False)
         check("cache 만료 후 결과 동일", [it["id"] for it in j2["items"]], [it["id"] for it in j1["items"]])
@@ -353,13 +353,13 @@ def test_service_detail():
         check("detail content", d.get("content"), "월 최대 20만원, 최대 12개월 지원")
         check("detail agency", d.get("agency"), "서울특별시")
         check("detail fake 호출 1", fake.calls["serviceDetail"], 1)
-        check("detail api_usage +1", db_one(ctx.db_path, "SELECT calls FROM api_usage WHERE day=? AND source='gov24'", (DAY,))[0], 1)
+        check("detail wf_api_usage +1", db_one(ctx.db_path, "SELECT calls FROM wf_api_usage WHERE day=? AND source='gov24'", (DAY,))[0], 1)
         # 캐시 히트
         st, j2 = jget(ctx.base, "/api/service?id=100000000001")
         check("detail 캐시 히트", (st, j2.get("cached")), (200, True))
         check("detail 캐시 후 fake 호출 그대로", fake.calls["serviceDetail"], 1)
         # 7일 캐시 만료
-        db_run(ctx.db_path, "UPDATE detail_cache SET expires_at = 1")
+        db_run(ctx.db_path, "UPDATE wf_detail_cache SET expires_at = 1")
         st, j3 = jget(ctx.base, "/api/service?id=100000000001")
         check("detail 캐시 만료 후 재조회", (j3.get("cached"), fake.calls["serviceDetail"]), (False, 2))
         # 상세 없는 id → 404
@@ -376,7 +376,7 @@ def test_service_detail():
         check("detail 업스트림 실패 502", (st, j7.get("error")), (502, "upstream_error"))
         fake.fail = None
         # 일일 한도
-        db_run(ctx.db_path, "INSERT OR REPLACE INTO api_usage (day, source, calls) VALUES (?, 'gov24', 3000)", (DAY,))
+        db_run(ctx.db_path, "INSERT OR REPLACE INTO wf_api_usage (day, source, calls) VALUES (?, 'gov24', 3000)", (DAY,))
         st, j8 = jget(ctx.base, "/api/service?id=100000000003")
         check("detail 일일 한도 503", (st, j8.get("error")), (503, "daily_limit"))
         # 한도는 다음날 초기화
@@ -413,14 +413,14 @@ def test_sync_bootstrap_and_refresh():
         check("sync 1청크 cursor", r1.get("cursor"), 1)
         check("sync 1청크 isLast", r1.get("isLast"), False)
         st = ls.read_sync_state(conn)
-        check("sync_state cursor 2", st.get("cursor"), "2")
-        check("sync_state phase bootstrap", st.get("phase"), "bootstrap")
-        check("services 5행", conn.execute("SELECT COUNT(*) FROM services").fetchone()[0], 5)
+        check("wf_sync_state cursor 2", st.get("cursor"), "2")
+        check("wf_sync_state phase bootstrap", st.get("phase"), "bootstrap")
+        check("wf_services 5행", conn.execute("SELECT COUNT(*) FROM wf_services").fetchone()[0], 5)
         r2 = ls.maybe_sync(conn, fake, NOW + 1000, srv.limits)
         r3 = ls.maybe_sync(conn, fake, NOW + 2000, srv.limits)
         r4 = ls.maybe_sync(conn, fake, NOW + 3000, srv.limits)
         check("sync 마지막 청크 isLast", r4.get("isLast"), True)
-        check("sync 후 19행", conn.execute("SELECT COUNT(*) FROM services").fetchone()[0], 19)
+        check("sync 후 19행", conn.execute("SELECT COUNT(*) FROM wf_services").fetchone()[0], 19)
         st = ls.read_sync_state(conn)
         check("sync 완료 phase idle", st.get("phase"), "idle")
         check("sync 완료 cursor 1", st.get("cursor"), "1")
@@ -429,7 +429,7 @@ def test_sync_bootstrap_and_refresh():
         check("sync 완료 last_error 빈값", st.get("last_error"), "")
         check("sync API 호출 8회(list 4+cond 4)", fake.calls["serviceList"], 4)
         check("sync cond 호출 4회", fake.calls["supportConditions"], 4)
-        check("sync api_usage 8", ls.get_api_usage(conn, DAY, "gov24"), 8)
+        check("sync wf_api_usage 8", ls.get_api_usage(conn, DAY, "gov24"), 8)
         # 신선하면 skipped
         r5 = ls.maybe_sync(conn, fake, NOW + 4000, srv.limits)
         check("sync 신선 → skipped fresh", r5, {"skipped": "fresh"})
@@ -437,7 +437,7 @@ def test_sync_bootstrap_and_refresh():
         r6 = ls.maybe_sync(conn, fake, NOW + 25 * 3600 * 1000, srv.limits)
         check("sync 24시간 뒤 refresh", (r6.get("phase"), r6.get("cursor")), ("refresh", 1))
         # 데이터 upsert 확인 (조건 코드 유지)
-        row = conn.execute("SELECT name, period_kind, end_date, p_mask, h_mask FROM services WHERE service_id='100000000001'").fetchone()
+        row = conn.execute("SELECT name, period_kind, end_date, p_mask, h_mask FROM wf_services WHERE service_id='100000000001'").fetchone()
         check("sync 저장 row", (row[0], row[1], row[2], row[3], row[4]), ("서울 청년 월세 지원 (테스트)", "dated", "2026-12-28", 1 << 11, 1 << 3))
     finally:
         conn.close()
@@ -451,7 +451,7 @@ def test_sync_bootstrap_and_refresh():
     try:
         r = ls.maybe_sync(conn, fake_bad, NOW, srv2.limits)
         check("sync 정렬 불일치 오류", r.get("error"), "condition_alignment_mismatch")
-        check("sync 정렬 불일치 시 0행", conn.execute("SELECT COUNT(*) FROM services").fetchone()[0], 0)
+        check("sync 정렬 불일치 시 0행", conn.execute("SELECT COUNT(*) FROM wf_services").fetchone()[0], 0)
         st = ls.read_sync_state(conn)
         check_true("sync 정렬 불일치 cursor 미진행", st.get("cursor") in (None, "1"), str(st.get("cursor")))
         check_true("sync 정렬 불일치 last_error", "condition_alignment_mismatch" in (st.get("last_error") or ""))
@@ -485,7 +485,7 @@ def test_sync_bootstrap_and_refresh():
         r = ls.maybe_sync(conn, fx.FakeGov24(), NOW, srv4.limits)
         check("sync 잠금 중 skipped locked", r, {"skipped": "locked"})
         # 일일 한도
-        conn.execute("INSERT OR REPLACE INTO api_usage (day, source, calls) VALUES (?, 'gov24', 3000)", (DAY,))
+        conn.execute("INSERT OR REPLACE INTO wf_api_usage (day, source, calls) VALUES (?, 'gov24', 3000)", (DAY,))
         conn.commit()
         ls.set_sync_state(conn, {"lock_until": "0"}, NOW)
         conn.commit()
@@ -506,14 +506,14 @@ def test_lazy_sync_via_http():
     with ServerCtx(tmp / "l.db", fake=fake, limits=limits, sync_enabled=True, seed=False) as ctx:
         st, j = jget(ctx.base, q(**PERSONA_A))
         check("lazy sync 전 match 200(빈 결과)", (st, j.get("ok"), j.get("total")), (200, True, 0))
-        check("lazy sync 1요청에 1청크(5행)", db_one(ctx.db_path, "SELECT COUNT(*) FROM services")[0], 5)
+        check("lazy sync 1요청에 1청크(5행)", db_one(ctx.db_path, "SELECT COUNT(*) FROM wf_services")[0], 5)
         for i in range(3):
             jget(ctx.base, q(age="28", sido="서울특별시", sggu="강남구", household="alone,youth", job="worker"))
-        check("lazy sync 4요청 뒤 19행", db_one(ctx.db_path, "SELECT COUNT(*) FROM services")[0], 19)
+        check("lazy sync 4요청 뒤 19행", db_one(ctx.db_path, "SELECT COUNT(*) FROM wf_services")[0], 19)
         st, j = jget(ctx.base, q(**PERSONA_A))
         check("lazy sync 후 매칭 결과", (j.get("total"), j["counts"]["total"]), (7, 9))
         st, j = jget(ctx.base, "/api/health")
-        check("lazy sync 후 health total 19", j.get("services"), 19)
+        check("lazy sync 후 health total 19", j.get("wf_services"), 19)
         check("lazy sync 후 health lastSync", j.get("lastSync"), ls.utc_iso(NOW))
 
 

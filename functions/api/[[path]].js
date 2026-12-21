@@ -652,26 +652,26 @@ export async function checkRateLimit(db, ip, nowMs, limits) {
   const clientKey = RATE_PREFIX + (await sha256Hex(ip)).slice(0, 16);
   const windowStart = nowMs - limits.rateWindowMs;
   const rl = await db
-    .prepare('SELECT COUNT(*) AS n FROM rate_events WHERE client_key = ? AND created_at >= ?')
+    .prepare('SELECT COUNT(*) AS n FROM wf_rate_events WHERE client_key = ? AND created_at >= ?')
     .bind(clientKey, windowStart)
     .first();
   const used = Number(rl && rl.n) || 0;
   if (used >= limits.rateMax) {
     const oldest = await db
-      .prepare('SELECT MIN(created_at) AS t FROM rate_events WHERE client_key = ? AND created_at >= ?')
+      .prepare('SELECT MIN(created_at) AS t FROM wf_rate_events WHERE client_key = ? AND created_at >= ?')
       .bind(clientKey, windowStart)
       .first();
     const base = Number(oldest && oldest.t) || windowStart;
     const retryAfterSec = Math.max(1, Math.ceil((base + limits.rateWindowMs - nowMs) / 1000));
     return { limited: true, retryAfterSec };
   }
-  await db.prepare('INSERT INTO rate_events (client_key, created_at) VALUES (?, ?)').bind(clientKey, nowMs).run();
-  await db.prepare('DELETE FROM rate_events WHERE created_at < ?').bind(nowMs - 24 * 3600 * 1000).run();
+  await db.prepare('INSERT INTO wf_rate_events (client_key, created_at) VALUES (?, ?)').bind(clientKey, nowMs).run();
+  await db.prepare('DELETE FROM wf_rate_events WHERE created_at < ?').bind(nowMs - 24 * 3600 * 1000).run();
   return { limited: false };
 }
 
 export async function readSyncState(db) {
-  const res = await db.prepare('SELECT key, value FROM sync_state').all();
+  const res = await db.prepare('SELECT key, value FROM wf_sync_state').all();
   const map = {};
   for (const r of (res && res.results) || []) map[r.key] = r.value;
   return map;
@@ -681,7 +681,7 @@ export async function setSyncState(db, pairs, nowMs) {
   const stmts = [];
   for (const k of Object.keys(pairs)) {
     stmts.push(
-      db.prepare('INSERT INTO sync_state (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at')
+      db.prepare('INSERT INTO wf_sync_state (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at')
         .bind(k, String(pairs[k]), nowMs)
     );
   }
@@ -690,20 +690,20 @@ export async function setSyncState(db, pairs, nowMs) {
 
 async function addApiUsage(db, day, source, delta) {
   await db
-    .prepare('INSERT INTO api_usage (day, source, calls) VALUES (?, ?, ?) ON CONFLICT(day, source) DO UPDATE SET calls = api_usage.calls + ?')
+    .prepare('INSERT INTO wf_api_usage (day, source, calls) VALUES (?, ?, ?) ON CONFLICT(day, source) DO UPDATE SET calls = wf_api_usage.calls + ?')
     .bind(day, source, delta, delta)
     .run();
 }
 
 async function getApiUsage(db, day, source) {
-  const r = await db.prepare('SELECT calls FROM api_usage WHERE day = ? AND source = ?').bind(day, source).first();
+  const r = await db.prepare('SELECT calls FROM wf_api_usage WHERE day = ? AND source = ?').bind(day, source).first();
   return Number(r && r.calls) || 0;
 }
 
 // ───────────────────────── 동기화 (보조금24 → D1) ─────────────────────────
 
 const UPSERT_SQL =
-  'INSERT INTO services (' + SERVICE_COLUMNS.join(', ') + ') VALUES (' + SERVICE_COLUMNS.map(() => '?').join(', ') + ')' +
+  'INSERT INTO wf_services (' + SERVICE_COLUMNS.join(', ') + ') VALUES (' + SERVICE_COLUMNS.map(() => '?').join(', ') + ')' +
   ' ON CONFLICT(service_id) DO UPDATE SET ' +
   SERVICE_COLUMNS.filter((c) => c !== 'service_id').map((c) => c + ' = excluded.' + c).join(', ');
 
@@ -755,8 +755,8 @@ export async function syncChunkCore(env, phase, cursor, nowMs, fetchImpl = fetch
     : { phase, cursor: String(cursor + 1), total: String(total), last_error: '' };
   await setSyncState(db, nextState, nowMs);
   await db.batch([
-    db.prepare("INSERT INTO api_usage (day, source, calls) VALUES (?, 'gov24', 2) ON CONFLICT(day, source) DO UPDATE SET calls = api_usage.calls + 2").bind(day),
-    db.prepare('DELETE FROM api_usage WHERE day < ?').bind(kstDayKey(nowMs - 14 * 86400000)),
+    db.prepare("INSERT INTO wf_api_usage (day, source, calls) VALUES (?, 'gov24', 2) ON CONFLICT(day, source) DO UPDATE SET calls = wf_api_usage.calls + 2").bind(day),
+    db.prepare('DELETE FROM wf_api_usage WHERE day < ?').bind(kstDayKey(nowMs - 14 * 86400000)),
   ]);
   return { phase, cursor, pages, total, written: stmts.length, isLast };
 }
@@ -807,7 +807,7 @@ async function handleHealth(env) {
       ok: true,
       db: 'ok',
       runtime: 'cloudflare-pages-functions',
-      services: Number(st.total || 0),
+      wf_services: Number(st.total || 0),
       phase: st.phase || 'idle',
       cursor: Number(st.cursor || 1),
       lastSync: Number(st.last_full_at || 0) ? new Date(Number(st.last_full_at)).toISOString() : null,
@@ -886,7 +886,7 @@ async function handleMatch(context, url, env) {
   }
 
   const cacheKey = matchCacheKey(user, todayIso);
-  const cachedRow = await db.prepare('SELECT payload FROM match_cache WHERE cache_key = ? AND expires_at > ?').bind(cacheKey, now).first();
+  const cachedRow = await db.prepare('SELECT payload FROM wf_match_cache WHERE cache_key = ? AND expires_at > ?').bind(cacheKey, now).first();
   if (cachedRow) {
     let payload = null;
     try {
@@ -908,7 +908,7 @@ async function handleMatch(context, url, env) {
   const sql =
     'SELECT service_id, name, summary, target, field, agency, agency_type, scope, region_sido, region_sggu, ' +
     'apply_method, period_kind, end_date, detail_url, views, age_min, age_max, ut_flag, g_mask, p_mask, p_none, h_mask, h_none, b_mask, i_mask ' +
-    'FROM services WHERE ' + regionCond + ' AND age_min <= ? AND age_max >= ? AND (ut_flag & ?) != 0';
+    'FROM wf_services WHERE ' + regionCond + ' AND age_min <= ? AND age_max >= ? AND (ut_flag & ?) != 0';
   const binds = sggu ? [user.sido, sggu, user.age, user.age, utMask] : [user.sido, user.age, user.age, utMask];
   const res = await db.prepare(sql).bind(...binds).all();
   const rows = (res && res.results) || [];
@@ -920,9 +920,9 @@ async function handleMatch(context, url, env) {
   if (complete) {
     await db.batch([
       db
-        .prepare('INSERT OR REPLACE INTO match_cache (cache_key, payload, created_at, expires_at) VALUES (?, ?, ?, ?)')
+        .prepare('INSERT OR REPLACE INTO wf_match_cache (cache_key, payload, created_at, expires_at) VALUES (?, ?, ?, ?)')
         .bind(cacheKey, JSON.stringify({ items: built.items, counts: built.counts, generatedAt: new Date(now).toISOString() }), now, expiresAt),
-      db.prepare('DELETE FROM match_cache WHERE expires_at < ?').bind(now),
+      db.prepare('DELETE FROM wf_match_cache WHERE expires_at < ?').bind(now),
     ]);
   }
 
@@ -960,7 +960,7 @@ async function handleService(context, url, env) {
     );
   }
 
-  const cachedRow = await db.prepare('SELECT payload FROM detail_cache WHERE service_id = ? AND expires_at > ?').bind(id, now).first();
+  const cachedRow = await db.prepare('SELECT payload FROM wf_detail_cache WHERE service_id = ? AND expires_at > ?').bind(id, now).first();
   if (cachedRow) {
     let detail = null;
     try {
@@ -1004,12 +1004,12 @@ async function handleService(context, url, env) {
   const expiresAt = now + limits.cacheTtlMs;
   await db.batch([
     db
-      .prepare('INSERT OR REPLACE INTO detail_cache (service_id, payload, created_at, expires_at) VALUES (?, ?, ?, ?)')
+      .prepare('INSERT OR REPLACE INTO wf_detail_cache (service_id, payload, created_at, expires_at) VALUES (?, ?, ?, ?)')
       .bind(id, JSON.stringify(detail), now, expiresAt),
     db
-      .prepare("INSERT INTO api_usage (day, source, calls) VALUES (?, 'gov24', 1) ON CONFLICT(day, source) DO UPDATE SET calls = api_usage.calls + 1")
+      .prepare("INSERT INTO wf_api_usage (day, source, calls) VALUES (?, 'gov24', 1) ON CONFLICT(day, source) DO UPDATE SET calls = wf_api_usage.calls + 1")
       .bind(day),
-    db.prepare('DELETE FROM detail_cache WHERE expires_at < ?').bind(now),
+    db.prepare('DELETE FROM wf_detail_cache WHERE expires_at < ?').bind(now),
   ]);
   return json({ ok: true, cached: false, cacheUntil: new Date(expiresAt).toISOString(), detail });
 }
@@ -1021,7 +1021,7 @@ async function handlePopular(env) {
   const res = await db
     .prepare(
       'SELECT service_id, name, summary, field, agency, scope, region_sido, region_sggu, apply_method, period_kind, end_date, views, p_mask, h_mask, b_mask, age_min, age_max, p_none, h_none ' +
-      'FROM services WHERE (ut_flag & 1) != 0 ORDER BY views DESC LIMIT 8'
+      'FROM wf_services WHERE (ut_flag & 1) != 0 ORDER BY views DESC LIMIT 8'
     )
     .all();
   const items = [];

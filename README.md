@@ -4,7 +4,8 @@
 행정안전부 보조금24 ‘대한민국 공공서비스(혜택) 정보’ 공공데이터(1만여 건)를 매일 한 번 자동 동기화(D1)하고, 지원조건 코드(JA 코드)로 매칭합니다.
 
 - 라이브: https://welfare.1yeol.com
-- 파이프라인: GitHub `stst12345/welfare-finder` → Cloudflare Pages `welfare-finder` (Functions + D1 `welfare-finder-db`) → `welfare.1yeol.com` + 애드센스 전용 3슬롯
+- 파이프라인: GitHub `stst12345/welfare-finder` → Cloudflare Pages `welfare-finder` (Functions + D1) → `welfare.1yeol.com` + 애드센스 전용 3슬롯
+- D1: 무료 플랜 계정당 10개 한도(오류 7406)로 전용 `welfare-finder-db` 생성이 막혀, 같은 계정의 `kw-analyzer-db`(`8a6e999e-562d-4610-a96b-cf30a855a3e4`) 안에 `wf_` 접두어 테이블로 분리 저장 (kw-analyzer 테이블과 충돌 없음)
 
 ## 구조
 
@@ -20,7 +21,7 @@
 | `functions/api/[[path]].js` | Cloudflare Pages Functions API (`/api/health`, `/api/config`, `/api/match`, `/api/service`, `/api/popular`) |
 | `functions/api/regions.js` · `org_regions.js` | Functions가 쓰는 지역 카탈로그·기관 매핑 |
 | `local_server.py` | 로컬 SQLite(D1 에뮬레이션) 서버 — 같은 API 계약 |
-| `schema.sql` | D1 스키마 (`services`, `detail_cache`, `match_cache`, `rate_events`, `api_usage`, `sync_state`) |
+| `schema.sql` | D1 스키마 (`wf_services`, `wf_detail_cache`, `wf_match_cache`, `wf_rate_events`, `wf_api_usage`, `wf_sync_state`) |
 | `tests/` | `test_core.py` · `test_functions_js.py` · `test_api.py` · `test_ui.py` |
 
 ## 핵심 규칙
@@ -33,11 +34,11 @@
 - **지역**: 전국(중앙행정기관·공공기관·교육청) + 내 시도·시군구 지자체(소관기관명 또는 기관 매핑)만 매칭
 - **마감 D-day**: `신청기한` 원문에서 마지막 날짜를 해석(`period_kind`: always / noneeded / dated / check) → 응답 시점 오늘(KST) 기준으로 D-day 계산
 - **무료 한도 방어**
-  - `services`: `serviceList`·`supportConditions`를 150건씩 나눠 하루 1회 백그라운드(D1) 동기화 — 방문 요청마다 한 청크(`waitUntil`), 24시간 지나면 전체 갱신
-  - `detail_cache`: 상세내용(구비서류·온라인신청 URL 등) 7일 캐싱
-  - `match_cache`: 조건 조합별 매칭 결과 12시간 캐싱 (부트스트랩 중에는 캐시하지 않음)
+  - `wf_services`: `serviceList`·`supportConditions`를 150건씩 나눠 하루 1회 백그라운드(D1) 동기화 — 방문 요청마다 한 청크(`waitUntil`), 24시간 지나면 전체 갱신
+  - `wf_detail_cache`: 상세내용(구비서류·온라인신청 URL 등) 7일 캐싱
+  - `wf_match_cache`: 조건 조합별 매칭 결과 12시간 캐싱 (부트스트랩 중에는 캐시하지 않음)
   - IP 해시당 10분 60회 속도 제한(`'welfare-finder:' + sha256(ip)[:16]`, 24시간 뒤 정리)
-  - 일일 외부 API 호출 상한 `DATA_DAILY_LIMIT` 기본 3000회(`api_usage`)
+  - 일일 외부 API 호출 상한 `DATA_DAILY_LIMIT` 기본 3000회(`wf_api_usage`)
 - **개인정보**: 입력 조건은 DB에 저장하지 않음. 북마크는 localStorage에만 저장.
 
 ## API

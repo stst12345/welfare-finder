@@ -1,0 +1,20 @@
+name = "welfare-finder"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "public"
+
+# Cloudflare D1 바인딩 — 무료 플랜 계정당 D1 10개 한도(7406)로 전용 DB 대신
+# 같은 계정의 kw-analyzer-db 안에 wf_ 접두어 테이블로 분리 저장한다.
+[[d1_databases]]
+binding = "DB"
+database_name = "kw-analyzer-db"
+database_id = "8a6e999e-562d-4610-a96b-cf30a855a3e4"
+
+[vars]
+# 무료 한도 방어 기본값 (비밀 키는 Pages secret으로만 둔다)
+CACHE_DAYS = "7"
+MATCH_CACHE_HOURS = "12"
+RATE_WINDOW_SEC = "600"
+RATE_MAX = "60"
+DATA_DAILY_LIMIT = "3000"
+SYNC_PAGE_SIZE = "150"
+SYNC_REFRESH_HOURS = "24"
