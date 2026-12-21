@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+local.db
+.wrangler/
+data_snapshot/

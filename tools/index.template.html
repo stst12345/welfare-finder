@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="ko" id="top">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>[[title]]</title>
+  <meta name="description" content="[[description]]">
+  <link rel="canonical" href="[[canonical]]">
+  <meta name="robots" content="index, follow">
+  <meta name="google-adsense-account" content="[[ad.client]]">
+  <meta name="theme-color" content="#0f5c4a">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="우리 동네 숨은 지원금·복지 찾기">
+  <meta property="og:locale" content="ko_KR">
+  <meta property="og:title" content="[[title]]">
+  <meta property="og:description" content="[[shortDescription]]">
+  <meta property="og:url" content="[[canonical]]">
+  <meta property="og:image" content="[[ogImage]]">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="[[title]]">
+  <meta name="twitter:description" content="[[shortDescription]]">
+  <meta name="twitter:image" content="[[ogImage]]">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%81%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=[[ad.client]]" crossorigin="anonymous"></script>
+  <script type="application/ld+json"><!--JSONLD--></script>
+  <script src="/data.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/">🎁 <span>숨은 지원금·복지 찾기</span></a>
+      <nav class="site-nav" aria-label="주요 메뉴">
+        <a href="#finder">지원금 찾기</a>
+        <a href="#popular">많이 찾는 지원금</a>
+        <a href="#guide">이용 방법</a>
+        <a href="#faq">FAQ</a>
+        <a href="/privacy">개인정보</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <p class="eyebrow">정부·지자체·공공기관 공고 1만여 건에서 내 조건에 맞는 것만 골라드려요</p>
+      <h1>우리 동네 숨은 지원금·복지 찾기</h1>
+      <p class="lead">나이·거주지·가구형태·직업 <strong>4가지만 고르면</strong> 지금 신청 가능한 지원금과 복지를 바로 찾아 드려요.</p>
+    </section>
+
+    <section class="finder-card" id="finder" aria-label="지원금 조건 입력">
+      <form id="finder-form" autocomplete="off" novalidate>
+        <div class="finder-step">
+          <label class="step-label" for="age-input"><span class="step-no">1</span> 나이</label>
+          <div class="age-row">
+            <input id="age-input" name="age" type="number" inputmode="numeric" min="0" max="120" placeholder="예: 28" required>
+            <span class="age-unit">세</span>
+          </div>
+        </div>
+
+        <div class="finder-step">
+          <label class="step-label" for="sido-select"><span class="step-no">2</span> 거주지</label>
+          <div class="region-row">
+            <select id="sido-select" name="sido" aria-label="시/도" required>
+              <option value="">시/도 선택</option>
+              [[sidoOptions]]
+            </select>
+            <select id="sggu-select" name="sggu" aria-label="시/군/구">
+              <option value="">시/군/구 선택 (전체)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="finder-step">
+          <span class="step-label" id="household-label"><span class="step-no">3</span> 가구형태 <small>(복수 선택 가능)</small></span>
+          <div class="chip-group" role="group" aria-labelledby="household-label" id="household-chips">
+            [[householdChips]]
+          </div>
+        </div>
+
+        <div class="finder-step">
+          <span class="step-label" id="job-label"><span class="step-no">4</span> 직업·상황</span>
+          <div class="chip-group" role="radiogroup" aria-labelledby="job-label" id="job-chips">
+            [[jobChips]]
+          </div>
+        </div>
+
+        <div class="finder-actions">
+          <button id="finder-submit" type="submit" class="btn-primary">지원금 찾기</button>
+          <button id="finder-reset" type="button" class="btn-ghost">조건 초기화</button>
+        </div>
+      </form>
+      <p class="finder-hint">행정안전부 보조금24 ‘대한민국 공공서비스(혜택) 정보’ 기준 · 무료 · 회원가입 없음</p>
+    </section>
+
+    <!-- 상단 디스플레이 광고 -->
+    <aside class="ad-wrap" aria-label="광고">
+      <span class="ad-label">광고</span>
+      <ins class="adsbygoogle" style="display:block" data-ad-client="[[ad.client]]" data-ad-slot="[[ad.top]]" data-ad-format="auto" data-full-width-responsive="true"></ins>
+      <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>
+    </aside>
+
+    <div id="finder-error" class="error-banner" role="alert" hidden></div>
+
+    <section id="results" class="results-section" aria-live="polite" hidden>
+      <div class="results-head">
+        <div>
+          <p class="results-eyebrow">내 조건에 맞는 지원금 <span id="cache-badge" class="cache-badge" hidden></span></p>
+          <h2><span id="result-count">0</span>건을 찾았어요</h2>
+          <p class="results-criteria" id="result-criteria"></p>
+        </div>
+        <div class="result-tabs" role="tablist" aria-label="결과 보기">
+          <button type="button" class="result-tab is-active" data-tab="all" role="tab" aria-selected="true">전체 <span id="cnt-all">0</span></button>
+          <button type="button" class="result-tab" data-tab="recommended" role="tab" aria-selected="false">추천 매칭 <span id="cnt-recommended">0</span></button>
+          <button type="button" class="result-tab" data-tab="urgent" role="tab" aria-selected="false">마감 임박 <span id="cnt-urgent">0</span></button>
+          <button type="button" class="result-tab" data-tab="bookmark" role="tab" aria-selected="false">🔖 관심 지원금 <span id="cnt-bookmark">0</span></button>
+        </div>
+      </div>
+
+      <div class="results-toolbar">
+        <label class="toggle-closed"><input type="checkbox" id="show-closed"> 마감된 지원금도 보기</label>
+        <span class="results-note" id="results-note"></span>
+      </div>
+
+      <div id="results-list" class="card-grid"></div>
+      <p id="results-empty" class="results-empty" hidden>조건에 맞는 지원금이 없어요. 나이·지역·가구형태를 바꿔 다시 찾아보세요.</p>
+      <div class="results-more">
+        <button type="button" id="btn-more" class="btn-ghost" hidden>더 보기</button>
+      </div>
+
+      <div class="related-tools">
+        <a class="tool-link" id="link-guide" href="[[relatedGuideUrl]]" target="_blank" rel="noopener">
+          <strong>📘 [[relatedGuideLabel]]</strong>
+          <span>[[relatedGuideNote]]</span>
+        </a>
+        <a class="tool-link" id="link-biz" href="[[relatedBizUrl]]" target="_blank" rel="noopener">
+          <strong>🏪 [[relatedBizLabel]]</strong>
+          <span>[[relatedBizNote]]</span>
+        </a>
+      </div>
+      <p class="results-disclaimer">※ 조건 코드(나이·가구·직업 등)로 추린 참고 결과예요. 소득·재산 등 세부 요건은 ‘자세히 보기’의 선정기준 원문과 소관기관 안내를 꼭 확인하세요.</p>
+    </section>
+
+    <!-- 중간 인아티클 광고 -->
+    <aside class="ad-wrap ad-wrap-mid" aria-label="광고">
+      <span class="ad-label">광고</span>
+      <ins class="adsbygoogle" style="display:block; text-align:center;" data-ad-layout="in-article" data-ad-format="fluid" data-ad-client="[[ad.client]]" data-ad-slot="[[ad.mid]]"></ins>
+      <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>
+    </aside>
+
+    <section id="popular" class="popular-card">
+      <div class="section-head">
+        <div>
+          <h2>지금 많이 찾는 지원금 TOP 8</h2>
+          <p>정부24에서 조회수가 많은 공공서비스예요. 카드를 누르면 상세 내용을 볼 수 있어요.</p>
+        </div>
+      </div>
+      <ol class="popular-list" id="popular-list"></ol>
+      <p class="board-empty" id="popular-empty" hidden>많이 찾는 지원금을 불러오는 중이에요.</p>
+    </section>
+
+    <section id="guide" class="guide-card">
+      <h2>지원금 찾기·신청 4단계</h2>
+      <div class="guide-steps">
+        [[guideStepsHtml]]
+      </div>
+      <ul class="guide-notes">[[guideNotesHtml]]</ul>
+      <div class="guide-links">
+        <a class="btn-ghost" href="[[relatedGuideUrl]]" target="_blank" rel="noopener">📘 01.1yeol.com 지원금 신청 가이드</a>
+        <a class="btn-ghost" href="[[relatedBizUrl]]" target="_blank" rel="noopener">🏪 biz.1yeol.com 사업자 안심체크</a>
+      </div>
+      <div class="guide-tools">
+        <p class="guide-tools-title">함께 보면 좋은 무료 도구</p>
+        [[relatedToolsHtml]]
+      </div>
+    </section>
+
+    <section id="faq" class="faq-card">
+      <h2>자주 묻는 질문</h2>
+      <div class="faq-list">[[faqHtml]]</div>
+    </section>
+
+    <!-- 하단 멀티플렉스 광고 -->
+    <aside class="ad-wrap ad-wrap-bottom" aria-label="광고">
+      <span class="ad-label">광고</span>
+      <ins class="adsbygoogle" style="display:block" data-ad-format="autorelaxed" data-ad-client="[[ad.client]]" data-ad-slot="[[ad.bottom]]"></ins>
+      <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>
+    </aside>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <p><strong>우리 동네 숨은 지원금·복지 찾기</strong> · welfare.1yeol.com</p>
+      <p class="footer-links"><a href="/privacy">개인정보처리방침</a> · <a href="#top">맨 위로</a></p>
+      <p class="footer-note">데이터 출처: 행정안전부 ‘대한민국 공공서비스(혜택) 정보’(보조금24) 공공데이터. 이 서비스는 정부·지자체와 제휴·보증 관계가 없는 독립 도구이며, 매칭 결과는 참고용이에요. 최종 자격과 지급 여부는 각 소관기관이 정해요.</p>
+      <p class="footer-copy">© 2026 welfare.1yeol.com</p>
+    </div>
+  </footer>
+
+  <div id="detail-modal" class="modal" hidden>
+    <div class="modal-backdrop" id="modal-backdrop"></div>
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <button type="button" class="modal-close" id="modal-close" aria-label="닫기">✕</button>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+</body>
+</html>
